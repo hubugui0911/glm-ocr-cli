@@ -10,7 +10,6 @@ from rich.table import Table
 from glm_ocr_cli import __version__
 from glm_ocr_cli.pipeline import process as run_pipeline
 from glm_ocr_cli.service import (
-    ensure_service_running,
     get_service_status,
     start_service,
     stop_service,
@@ -76,10 +75,25 @@ def process(
     ) as progress:
         task = progress.add_task("Starting OCR service...", total=None)
 
-        def on_progress(elapsed):
-            progress.update(
-                task, description=f"Waiting for service ({elapsed:.0f}s)..."
-            )
+        def on_progress(stage: str, current: int, total: int) -> None:
+            if stage == "service_wait":
+                progress.update(
+                    task, description=f"Waiting for service ({current}s)..."
+                )
+                return
+            if stage == "layout":
+                progress.update(
+                    task,
+                    description=f"Layout detection: page {current}/{total}...",
+                )
+                return
+            if stage == "recognition":
+                progress.update(
+                    task,
+                    description=f"VLM recognition: {current}/{total} regions...",
+                )
+                return
+            progress.update(task, description="Processing OCR...")
 
         progress.update(task, description="Processing OCR...")
         result = run_pipeline(
@@ -90,11 +104,24 @@ def process(
 
     elapsed = result["elapsed"]
     files = result["files"]
+    failures = result.get("failures", [])
 
     console.print(f"\n[bold green]Done![/bold green] ({elapsed:.1f}s)")
     console.print(f"Input:  {result['input']}")
     for f in files:
         console.print(f"Output: {f}")
+
+    if failures:
+        console.print(f"\n⚠ {len(failures)} regions failed:", style="yellow")
+        for failure in failures:
+            page = failure.get("page", "?")
+            region_index = failure.get("region_index", "?")
+            task_type = failure.get("task_type", "text")
+            console.print(
+                f"  Page {page}, region {region_index} ({task_type})",
+                style="yellow",
+            )
+        raise typer.Exit(1)
 
 
 service_app = typer.Typer(help="Manage the OCR service")

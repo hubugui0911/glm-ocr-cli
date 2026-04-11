@@ -18,10 +18,10 @@ def validate_input(path: Path) -> Path:
     return path
 
 
-def run_ocr(input_path: Path) -> dict:
+def run_ocr(input_path: Path, progress_callback=None) -> dict:
     from glm_ocr_cli.batch_pipeline import run_ocr as batch_run_ocr
 
-    return batch_run_ocr(input_path)
+    return batch_run_ocr(input_path, progress_callback=progress_callback)
 
 
 def write_output(input_path: Path, result: dict, fmt: str) -> list[Path]:
@@ -44,9 +44,20 @@ def write_output(input_path: Path, result: dict, fmt: str) -> list[Path]:
 def process(input_path: Path, fmt: str = "md", progress_callback=None) -> dict:
     t0 = time.monotonic()
     input_path = validate_input(input_path)
-    if not ensure_service_running(progress_callback=progress_callback):
+
+    def _on_service_wait(elapsed: float) -> None:
+        if progress_callback is None:
+            return
+        progress_callback(stage="service_wait", current=int(elapsed), total=0)
+
+    if not ensure_service_running(progress_callback=_on_service_wait):
         raise RuntimeError("Failed to start OCR service")
-    result = run_ocr(input_path)
+    result = run_ocr(input_path, progress_callback=progress_callback)
     written = write_output(input_path, result, fmt)
     elapsed = time.monotonic() - t0
-    return {"files": written, "elapsed": elapsed, "input": input_path}
+    return {
+        "files": written,
+        "elapsed": elapsed,
+        "input": input_path,
+        "failures": result.get("failures", []),
+    }

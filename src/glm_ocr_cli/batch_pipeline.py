@@ -1,3 +1,4 @@
+# pyright: reportMissingImports=false
 """Chunked OCR pipeline: layout in chunks, recognition overlaps with layout.
 
 Layout processes pages in chunks (e.g. 5 pages at a time). After each chunk,
@@ -125,13 +126,23 @@ def _submit_vlm_tasks(
     return count
 
 
-def run_ocr(input_path: Path, chunk_size: int = LAYOUT_CHUNK_SIZE) -> dict:
+def run_ocr(
+    input_path: Path,
+    chunk_size: int = LAYOUT_CHUNK_SIZE,
+    progress_callback=None,
+) -> dict:
     """Chunked OCR pipeline: layout in chunks, recognition overlaps.
 
     Layout processes `chunk_size` pages at a time. After each chunk, cropped
     regions are immediately submitted to the VLM thread pool. This way layout
     and recognition overlap — while VLM processes chunk N's regions, layout
     is detecting chunk N+1.
+
+    Args:
+        input_path: Input PDF/image path.
+        chunk_size: Number of pages per layout chunk.
+        progress_callback: Optional callback with signature
+            callback(stage: str, current: int, total: int).
     """
     page_loader, layout_detector, ocr_client, result_formatter = _init_components()
 
@@ -152,6 +163,7 @@ def run_ocr(input_path: Path, chunk_size: int = LAYOUT_CHUNK_SIZE) -> dict:
         all_cropped_images: Dict[tuple, Any] = {}
         future_to_region: Dict[Future, Tuple[int, Dict]] = {}
         total_vlm_tasks = 0
+        failures: List[Dict[str, Any]] = []
 
         t_start = time.monotonic()
 
@@ -200,12 +212,19 @@ def run_ocr(input_path: Path, chunk_size: int = LAYOUT_CHUNK_SIZE) -> dict:
                     submitted,
                     total_vlm_tasks,
                 )
+                if progress_callback is not None:
+                    progress_callback(
+                        stage="layout",
+                        current=chunk_end,
+                        total=num_pages,
+                    )
 
             # All chunks submitted, collect results
             logger.info(
                 "All %d VLM tasks submitted, collecting results...", total_vlm_tasks
             )
             t_collect = time.monotonic()
+            completed_count = 0
 
             for future in as_completed(future_to_region):
                 page_idx, region = future_to_region[future]
@@ -221,11 +240,32 @@ def run_ocr(input_path: Path, chunk_size: int = LAYOUT_CHUNK_SIZE) -> dict:
                             status_code,
                         )
                         region["content"] = None
+                        failures.append(
+                            {
+                                "page": page_idx,
+                                "region_index": region.get("index"),
+                                "task_type": region.get("task_type", "text"),
+                            }
+                        )
                 except Exception as e:
                     logger.warning("Recognition failed for page %d: %s", page_idx, e)
                     region["content"] = None
+                    failures.append(
+                        {
+                            "page": page_idx,
+                            "region_index": region.get("index"),
+                            "task_type": region.get("task_type", "text"),
+                        }
+                    )
 
                 results.setdefault(page_idx, []).append(region)
+                completed_count += 1
+                if progress_callback is not None:
+                    progress_callback(
+                        stage="recognition",
+                        current=completed_count,
+                        total=total_vlm_tasks,
+                    )
 
             logger.info(
                 "VLM recognition: %d tasks collected in %.1fs",
@@ -254,4 +294,4 @@ def run_ocr(input_path: Path, chunk_size: int = LAYOUT_CHUNK_SIZE) -> dict:
         ocr_client.stop()
         layout_detector.stop()
 
-    return {"markdown": markdown_result, "json": json_result}
+    return {"markdown": markdown_result, "json": json_result, "failures": failures}
