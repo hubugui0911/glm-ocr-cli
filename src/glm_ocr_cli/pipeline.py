@@ -18,6 +18,30 @@ def validate_input(path: Path) -> Path:
     return path
 
 
+def discover_files(input_path: Path) -> list[Path]:
+    """Discover processable files from a path (file or directory).
+
+    If input_path is a file, returns [input_path].
+    If input_path is a directory, recursively finds all files
+    with extensions in SUPPORTED_EXTENSIONS, sorted for determinism.
+
+    Returns:
+        list[Path]: Sorted list of processable file paths. Empty if none found.
+    """
+    if input_path.is_file():
+        return [input_path]
+
+    if input_path.is_dir():
+        files = [
+            f
+            for f in input_path.rglob("*")
+            if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
+        ]
+        return sorted(files, key=str)
+
+    return []
+
+
 def run_ocr(input_path: Path, progress_callback=None) -> dict:
     from glm_ocr_cli.batch_pipeline import run_ocr as batch_run_ocr
 
@@ -60,4 +84,85 @@ def process(input_path: Path, fmt: str = "md", progress_callback=None) -> dict:
         "elapsed": elapsed,
         "input": input_path,
         "failures": result.get("failures", []),
+    }
+
+
+def process_batch(
+    files: list[Path],
+    fmt: str = "md",
+    progress_callback=None,
+) -> dict:
+    """Process multiple files serially with error isolation.
+
+    Args:
+        files: List of file paths to process.
+        fmt: Output format ("md", "json", or "all").
+        progress_callback: Optional callback(stage, current, total, filename="").
+            stage="batch_file": current=file_index (1-based), total=len(files), filename=file path
+
+    Returns:
+        {
+            "total": int,
+            "succeeded": int,
+            "failed": int,
+            "results": list[dict],
+            "failures": list[dict],
+            "files": list[Path],
+            "elapsed": float,
+        }
+    """
+    if not files:
+        return {
+            "total": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "results": [],
+            "failures": [],
+            "files": [],
+            "elapsed": 0.0,
+        }
+
+    t0 = time.monotonic()
+    total = len(files)
+    succeeded = 0
+    failed = 0
+    attempted = 0
+    interrupted = False
+    results = []
+    failures = []
+    written_files = []
+
+    def _on_service_wait(elapsed: float) -> None:
+        if progress_callback is not None:
+            progress_callback("service_wait", int(elapsed), 0)
+
+    if not ensure_service_running(progress_callback=_on_service_wait):
+        raise RuntimeError("Failed to start OCR service")
+
+    for i, f in enumerate(files, start=1):
+        attempted += 1
+        if progress_callback is not None:
+            progress_callback("batch_file", i, total, str(f))
+        try:
+            result = process(f, fmt, progress_callback)
+            results.append(result)
+            written_files.extend(result.get("files", []))
+            succeeded += 1
+        except KeyboardInterrupt:
+            interrupted = True
+            break
+        except Exception as e:
+            failures.append({"file": str(f), "error": str(e)})
+            failed += 1
+
+    elapsed = time.monotonic() - t0
+
+    return {
+        "total": attempted if interrupted else total,
+        "succeeded": succeeded,
+        "failed": failed,
+        "results": results,
+        "failures": failures,
+        "files": written_files,
+        "elapsed": elapsed,
     }
