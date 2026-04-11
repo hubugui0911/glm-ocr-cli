@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Ruff
+.ruff_cache/
+
+# Test / benchmark outputs
+test.md
+test.json
+test_baseline.md
+test_baseline.json
+bench_paper.md
+bench_paper.json
+bench_paper.pdf
+test.pdf
+
+# OS
+.DS_Store
+Thumbs.db
