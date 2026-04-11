@@ -28,10 +28,15 @@ test.md
 test.json
 test_baseline.md
 test_baseline.json
+test.pdf
 bench_paper.md
 bench_paper.json
 bench_paper.pdf
-test.pdf
+bench_85p.md
+bench_85p.pdf
+
+# Sisyphus agent plans (development artifacts)
+.sisyphus/
 
 # OS
 .DS_Store
