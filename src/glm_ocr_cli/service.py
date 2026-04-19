@@ -1,11 +1,7 @@
 import httpx
-import subprocess
-import time
 from glm_ocr_cli.config import (
     HEALTH_URL,
     HEALTH_TIMEOUT,
-    HEALTH_POLL_INTERVAL,
-    HEALTH_POLL_MAX_WAIT,
     PROPS_URL,
     SERVICE_NAME,
 )
@@ -37,51 +33,23 @@ def is_model_ready() -> bool:
     return False
 
 
-def wait_for_healthy(progress_callback=None) -> bool:
-    start_time = time.monotonic()
-    while time.monotonic() - start_time < HEALTH_POLL_MAX_WAIT:
-        if is_healthy() and is_model_ready():
-            return True
-        elapsed = time.monotonic() - start_time
-        if progress_callback is not None:
-            progress_callback(elapsed)
-        time.sleep(HEALTH_POLL_INTERVAL)
-    return False
-
-
-def start_service(progress_callback=None) -> bool:
-    result = subprocess.run(
-        ["systemctl", "--user", "start", SERVICE_NAME],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr)
-    return wait_for_healthy(progress_callback=progress_callback)
-
-
-def stop_service() -> None:
-    result = subprocess.run(
-        ["systemctl", "--user", "stop", SERVICE_NAME],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr)
-
-
 def get_service_status() -> dict:
-    result = subprocess.run(
-        ["systemctl", "--user", "is-active", SERVICE_NAME],
-        capture_output=True,
-        text=True,
-    )
-    active_status = result.stdout.strip() == "active"
     health_status = is_healthy()
-    return {"active": active_status, "healthy": health_status, "service": SERVICE_NAME}
+    model_ready = is_model_ready() if health_status else False
+    return {
+        "service": SERVICE_NAME,
+        "healthy": health_status,
+        "model_ready": model_ready,
+    }
 
 
-def ensure_service_running(progress_callback=None) -> bool:
+def ensure_service_running() -> None:
     if is_healthy() and is_model_ready():
-        return True
-    return start_service(progress_callback=progress_callback)
+        return
+    raise RuntimeError(
+        f"{SERVICE_NAME} is not running or model is not ready.\n"
+        f"Please start it manually:\n"
+        f"  sudo systemctl start {SERVICE_NAME}\n"
+        f"Or check status:\n"
+        f"  curl {HEALTH_URL}"
+    )

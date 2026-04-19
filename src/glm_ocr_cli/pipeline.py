@@ -69,13 +69,7 @@ def process(input_path: Path, fmt: str = "md", progress_callback=None) -> dict:
     t0 = time.monotonic()
     input_path = validate_input(input_path)
 
-    def _on_service_wait(elapsed: float) -> None:
-        if progress_callback is None:
-            return
-        progress_callback(stage="service_wait", current=int(elapsed), total=0)
-
-    if not ensure_service_running(progress_callback=_on_service_wait):
-        raise RuntimeError("Failed to start OCR service")
+    ensure_service_running()
     result = run_ocr(input_path, progress_callback=progress_callback)
     written = write_output(input_path, result, fmt)
     elapsed = time.monotonic() - t0
@@ -132,12 +126,7 @@ def process_batch(
     failures = []
     written_files = []
 
-    def _on_service_wait(elapsed: float) -> None:
-        if progress_callback is not None:
-            progress_callback("service_wait", int(elapsed), 0)
-
-    if not ensure_service_running(progress_callback=_on_service_wait):
-        raise RuntimeError("Failed to start OCR service")
+    ensure_service_running()
 
     for i, f in enumerate(files, start=1):
         attempted += 1

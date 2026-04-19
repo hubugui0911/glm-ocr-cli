@@ -1,17 +1,18 @@
 [Unit]
-Description=GLM-OCR llama-server (VLM backend)
+Description=llama-server (multi-model inference backend)
 After=network.target
 
 [Service]
 Environment=PATH=/home/zheng/miniforge3/envs/glm_ocr/bin:/usr/local/bin:/usr/bin
 Environment=HOME=/home/zheng
+Environment=LD_LIBRARY_PATH=/usr/local/cuda/lib64
 Type=simple
 ExecStart=/home/zheng/github/llama.cpp/build/bin/llama-server \
     --models-preset /home/zheng/.config/llama.cpp/models.ini \
-    --port 8080 --host 127.0.0.1
+    --models-max 1 --port 8080 --host 0.0.0.0
 WorkingDirectory=/home/zheng
 Restart=on-failure
 RestartSec=5
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

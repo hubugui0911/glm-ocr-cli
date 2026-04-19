@@ -13,11 +13,7 @@ from glm_ocr_cli.pipeline import (
     discover_files,
     process_batch,
 )
-from glm_ocr_cli.service import (
-    get_service_status,
-    start_service,
-    stop_service,
-)
+from glm_ocr_cli.service import get_service_status
 
 
 class OutputFormat(str, Enum):
@@ -83,11 +79,6 @@ def process(
             task = progress.add_task("Starting OCR service...", total=None)
 
             def on_progress(stage: str, current: int, total: int) -> None:
-                if stage == "service_wait":
-                    progress.update(
-                        task, description=f"Waiting for service ({current}s)..."
-                    )
-                    return
                 if stage == "layout":
                     progress.update(
                         task,
@@ -167,15 +158,6 @@ def process(
                         inner_task = None
                     if filename:
                         current_file[0] = Path(filename)
-                elif stage == "service_wait":
-                    if inner_task is None:
-                        inner_task = progress.add_task(
-                            "[green]Waiting for service...", total=None
-                        )
-                    progress.update(
-                        inner_task,
-                        description=f"[green]Waiting for service ({current}s)...",
-                    )
                 elif stage == "layout":
                     fname = current_file[0].name if current_file[0] else ""
                     if inner_task is None:
@@ -224,7 +206,7 @@ def process(
             raise typer.Exit(1)
 
 
-service_app = typer.Typer(help="Manage the OCR service")
+service_app = typer.Typer(help="Check the OCR service status")
 app.add_typer(service_app, name="service")
 
 
@@ -237,35 +219,18 @@ def status():
     table.add_column("Value")
 
     table.add_row("Service", info["service"])
-    table.add_row("Active", "[green]yes[/green]" if info["active"] else "[red]no[/red]")
     table.add_row(
         "Healthy", "[green]yes[/green]" if info["healthy"] else "[red]no[/red]"
+    )
+    table.add_row(
+        "Model Ready",
+        "[green]yes[/green]" if info["model_ready"] else "[red]no[/red]",
     )
 
     console.print(table)
 
-
-@service_app.command()
-def start():
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        transient=True,
-        console=console,
-    ) as progress:
-        progress.add_task("Starting service and waiting for readiness...", total=None)
-        success = start_service()
-
-    if success:
-        console.print("[bold green]Service started and healthy.[/bold green]")
-    else:
+    if not info["healthy"]:
         console.print(
-            "[bold red]Service failed to become healthy within timeout.[/bold red]"
+            f"\n[yellow]Service is not running. Start it with:[/yellow]\n"
+            f"  [bold]sudo systemctl start {info['service']}[/bold]"
         )
-        raise typer.Exit(1)
-
-
-@service_app.command()
-def stop():
-    stop_service()
-    console.print("[bold green]Service stopped.[/bold green]")

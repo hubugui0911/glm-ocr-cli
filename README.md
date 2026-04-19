@@ -38,15 +38,13 @@ cd ~/myProject/glm-ocr-cli
 pip install -e .
 ```
 
-### Install systemd user service
+### Install systemd service
 
 ```bash
-mkdir -p ~/.config/llama.cpp
-mkdir -p ~/.config/systemd/user
-cp systemd/models.ini ~/.config/llama.cpp/
-cp systemd/glm-ocr-server.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable glm-ocr-server  # optional: auto-start on login
+# System-level service (recommended for WSL)
+sudo cp systemd/llama-server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now llama-server
 ```
 
 ## Usage
@@ -70,14 +68,16 @@ Output files are written to the same directory as the input:
 - `scan.png → scan.json`
 - `document.pdf → document.md + document.json`
 
-The first run automatically starts the llama-server service if it's not running.
-
-### Manage the service
+The CLI checks service health before processing. If the service is not running, it reports an error with instructions to start it manually:
 
 ```bash
-glm-ocr-cli service status   # Check if service is active and healthy
-glm-ocr-cli service start    # Start the service
-glm-ocr-cli service stop     # Stop the service
+sudo systemctl start llama-server
+```
+
+### Check service status
+
+```bash
+glm-ocr-cli service status   # Check if service is healthy and model is ready
 ```
 
 ### Other
@@ -135,10 +135,9 @@ Internal settings in `src/glm_ocr_cli/config.py`:
 
 | Constant | Default | Purpose |
 |----------|---------|---------|
-| `LLAMA_SERVER_HOST` | `127.0.0.1` | llama-server host |
+| `LLAMA_SERVER_HOST` | `0.0.0.0` | llama-server host |
 | `LLAMA_SERVER_PORT` | `8080` | llama-server port |
-| `MODELS_PRESET` | `~/.config/llama.cpp/models.ini` | Router preset file |
-| `HEALTH_POLL_MAX_WAIT` | `120` | Max seconds to wait for service startup |
+| `SERVICE_NAME` | `llama-server` | systemd service name |
 | `SUPPORTED_EXTENSIONS` | `.pdf .png .jpg .jpeg .tiff .tif .bmp` | Accepted input formats |
 
 ## Supported input formats
@@ -150,10 +149,11 @@ PDF, PNG, JPEG, TIFF, BMP. Multi-page PDFs are processed page-by-page.
 ```
 glm-ocr-cli process <file>
   │
-  ├─ service.py: GET /health → auto systemctl --user start if needed
+  ├─ service.py: GET /health → report error if service not running
   │
   ├─ pipeline.py:
   │   ├─ validate_input() — check file exists + extension
+  │   ├─ ensure_service_running() — health check, raise on failure
   │   ├─ run_ocr() → batch_pipeline.run_ocr() (chunked pipeline)
   │   └─ write_output() — write .md/.json to input directory
   │
@@ -164,8 +164,9 @@ batch_pipeline.py (core):
   Phase 2: ThreadPoolExecutor — concurrent VLM recognition for all regions
   Overlap: phase 1 and phase 2 run in parallel across chunks
 
-systemd (user unit):
-  glm-ocr-server.service
+systemd (system unit):
+  llama-server.service
     └─ llama-server --models-preset (router mode)
        └─ glm-ocr model instance (lazy loaded, auto-sleep after 5 min)
+       └─ additional models can be added to models.ini
 ```
