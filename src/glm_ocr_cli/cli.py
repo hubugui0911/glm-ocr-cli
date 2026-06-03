@@ -68,6 +68,18 @@ def process(
             help="Output format: md, json, or all",
         ),
     ] = OutputFormat.md,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Output directory (default: same as input file)",
+            file_okay=False,
+            dir_okay=True,
+            writable=True,
+            resolve_path=True,
+        ),
+    ] = None,
 ):
     if input.is_file():
         with Progress(
@@ -98,6 +110,7 @@ def process(
                 input_path=input,
                 fmt=format.value,
                 progress_callback=on_progress,
+                output_dir=output,
             )
 
         elapsed = result["elapsed"]
@@ -187,6 +200,7 @@ def process(
                 files,
                 fmt=format.value,
                 progress_callback=on_batch_progress,
+                output_dir=output,
             )
 
         console.print(

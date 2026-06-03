@@ -1,3 +1,6 @@
+import json
+import re
+
 import httpx
 from glm_ocr_cli.config import (
     HEALTH_URL,
@@ -7,9 +10,26 @@ from glm_ocr_cli.config import (
 )
 
 
+def _parse_json_safe(text: str) -> dict | None:
+    """Parse JSON that may contain raw control characters (e.g. chat templates)."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # Replace control characters (except structural whitespace) and retry
+        cleaned = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', text)
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError:
+            return None
+
+
+def _local_client(**kwargs) -> httpx.Client:
+    return httpx.Client(trust_env=False, **kwargs)
+
+
 def is_healthy() -> bool:
     try:
-        with httpx.Client() as client:
+        with _local_client() as client:
             response = client.get(HEALTH_URL, timeout=HEALTH_TIMEOUT)
             if response.status_code == 200:
                 data = response.json()
@@ -21,10 +41,12 @@ def is_healthy() -> bool:
 
 def is_model_ready() -> bool:
     try:
-        with httpx.Client() as client:
+        with _local_client() as client:
             response = client.get(PROPS_URL, timeout=HEALTH_TIMEOUT)
             if response.status_code == 200:
-                data = response.json()
+                data = _parse_json_safe(response.text)
+                if data is None:
+                    return False
                 if data.get("role") == "router":
                     return True
                 return not data.get("is_sleeping", False)

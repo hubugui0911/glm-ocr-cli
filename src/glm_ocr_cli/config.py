@@ -1,4 +1,16 @@
+import os
 from pathlib import Path
+
+# Ensure localhost traffic bypasses any system proxy (SOCKS/HTTP)
+for var in ("no_proxy", "NO_PROXY"):
+    existing = os.environ.get(var, "")
+    entries = set(existing.split(",")) if existing else set()
+    entries.update({"127.0.0.1", "localhost", "0.0.0.0"})
+    os.environ[var] = ",".join(entries)
+
+# Use cached HuggingFace models only (no network calls to huggingface.co)
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 LLAMA_SERVER_HOST = "0.0.0.0"
 LLAMA_SERVER_PORT = 8080

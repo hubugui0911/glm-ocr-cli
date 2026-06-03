@@ -48,30 +48,42 @@ def run_ocr(input_path: Path, progress_callback=None) -> dict:
     return batch_run_ocr(input_path, progress_callback=progress_callback)
 
 
-def write_output(input_path: Path, result: dict, fmt: str) -> list[Path]:
+def write_output(
+    input_path: Path, result: dict, fmt: str, output_dir: Path | None = None
+) -> list[Path]:
+    out = output_dir if output_dir else input_path.parent
     written = []
     if fmt == "md" or fmt == "all":
-        (input_path.parent / f"{input_path.stem}.md").write_text(
+        (out / f"{input_path.stem}.md").write_text(
             result["markdown"], encoding="utf-8"
         )
-        written.append(input_path.parent / f"{input_path.stem}.md")
+        written.append(out / f"{input_path.stem}.md")
     if fmt == "json" or fmt == "all":
         import json
 
-        (input_path.parent / f"{input_path.stem}.json").write_text(
+        (out / f"{input_path.stem}.json").write_text(
             json.dumps(result["json"], ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        written.append(input_path.parent / f"{input_path.stem}.json")
+        written.append(out / f"{input_path.stem}.json")
     return written
 
 
-def process(input_path: Path, fmt: str = "md", progress_callback=None) -> dict:
+def process(
+    input_path: Path,
+    fmt: str = "md",
+    progress_callback=None,
+    output_dir: Path | None = None,
+) -> dict:
     t0 = time.monotonic()
     input_path = validate_input(input_path)
 
+    if output_dir is not None:
+        output_dir = output_dir.resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+
     ensure_service_running()
     result = run_ocr(input_path, progress_callback=progress_callback)
-    written = write_output(input_path, result, fmt)
+    written = write_output(input_path, result, fmt, output_dir=output_dir)
     elapsed = time.monotonic() - t0
     return {
         "files": written,
@@ -85,6 +97,7 @@ def process_batch(
     files: list[Path],
     fmt: str = "md",
     progress_callback=None,
+    output_dir: Path | None = None,
 ) -> dict:
     """Process multiple files serially with error isolation.
 
@@ -126,6 +139,10 @@ def process_batch(
     failures = []
     written_files = []
 
+    if output_dir is not None:
+        output_dir = output_dir.resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+
     ensure_service_running()
 
     for i, f in enumerate(files, start=1):
@@ -133,7 +150,7 @@ def process_batch(
         if progress_callback is not None:
             progress_callback("batch_file", i, total, str(f))
         try:
-            result = process(f, fmt, progress_callback)
+            result = process(f, fmt, progress_callback, output_dir=output_dir)
             results.append(result)
             written_files.extend(result.get("files", []))
             succeeded += 1

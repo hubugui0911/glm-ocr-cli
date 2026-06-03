@@ -30,7 +30,7 @@ from glm_ocr_cli.config import GLMOCR_KWARGS
 logger = get_logger(__name__)
 
 # Pages per layout chunk — 5 pages ≈ 40 regions, enough to fill 16 VLM slots
-LAYOUT_CHUNK_SIZE = 5
+LAYOUT_CHUNK_SIZE = 10
 
 
 def _init_components() -> Tuple[PageLoader, Any, OCRClient, ResultFormatter]:
@@ -145,6 +145,13 @@ def run_ocr(
             callback(stage: str, current: int, total: int).
     """
     page_loader, layout_detector, ocr_client, result_formatter = _init_components()
+
+    # Suppress MuPDF C-level "No common ancestor in structure tree" warnings
+    try:
+        import fitz
+        fitz.TOOLS.mupdf_display_errors(False)
+    except Exception:
+        pass
 
     try:
         layout_detector.start()
